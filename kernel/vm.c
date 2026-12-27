@@ -29,8 +29,13 @@ kvmmake(void)
   // uart registers
   kvmmap(kpgtbl, UART0, UART0, PGSIZE, PTE_R | PTE_W);
 
+#ifdef D1
+  // CLINT page with the S-mode timer compare register (w_stimecmp)
+  kvmmap(kpgtbl, PGROUNDDOWN(CLINT_STIMECMPL), PGROUNDDOWN(CLINT_STIMECMPL), PGSIZE, PTE_R | PTE_W);
+#else
   // virtio mmio disk interface
   kvmmap(kpgtbl, VIRTIO0, VIRTIO0, PGSIZE, PTE_R | PTE_W);
+#endif
 
   // PLIC
   kvmmap(kpgtbl, PLIC, PLIC, 0x4000000, PTE_R | PTE_W);
@@ -165,7 +170,14 @@ mappages(pagetable_t pagetable, uint64 va, uint64 size, uint64 pa, int perm)
       return -1;
     if (*pte & PTE_V)
       panic("mappages: remap");
+#ifdef D1
+    // C906: memory type by address (RAM cached, rest device), A/D set
+    uint64 attr = PTE_A | PTE_D |
+                  ((pa >= KERNBASE && pa < PHYSTOP) ? PTE_THEAD_MEM : PTE_THEAD_IO);
+    *pte = PA2PTE(pa) | perm | attr | PTE_V;
+#else
     *pte = PA2PTE(pa) | perm | PTE_V;
+#endif
     if (a == last)
       break;
     a += PGSIZE;

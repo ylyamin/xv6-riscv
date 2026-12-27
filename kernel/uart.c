@@ -14,7 +14,8 @@
 // the UART control registers are memory-mapped
 // at address UART0. this macro returns the
 // address of one of the registers.
-#define Reg(reg) ((volatile unsigned char *)(UART0 + (reg)))
+// (D1: registers 4 bytes apart, UART_REG_SHIFT 2)
+#define Reg(reg) ((volatile unsigned char *)(UART0 + ((reg) << UART_REG_SHIFT)))
 
 #define ReadReg(reg)     (*(Reg(reg)))
 #define WriteReg(reg, v) (*(Reg(reg)) = (v))
@@ -52,6 +53,11 @@ uartinit(void)
   // disable interrupts.
   WriteReg(IER, 0x00);
 
+#ifndef D1
+  // (D1: baud rate and 8N1 already set by allwinner_d1_hal; its divisor
+  // depends on the APB clock, and LCR must not be written while the
+  // DesignWare UART is busy)
+
   // special mode to set baud rate.
   WriteReg(LCR, LCR_BAUD_LATCH);
 
@@ -64,6 +70,7 @@ uartinit(void)
   // leave set-baud mode,
   // and set word length to 8 bits, no parity.
   WriteReg(LCR, LCR_EIGHT_BITS);
+#endif
 
   // reset and enable FIFOs.
   WriteReg(FCR, FCR_FIFO_ENABLE | FCR_FIFO_CLEAR);
@@ -83,6 +90,9 @@ uartwrite(char buf[], int n)
   acquire(&tx_lock);
 
   int i = 0;
+#ifdef D1
+  int cr_sent = 0;
+#endif
   while (i < n) {
     while (tx_busy != 0) {
       // wait for a UART interrupt to set tx_busy to 0.
@@ -91,6 +101,17 @@ uartwrite(char buf[], int n)
       sleep();
       acquire(&tx_lock);
     }
+#ifdef D1
+    // a real serial terminal needs "\r\n" to start a line at column 0
+    // (qemu's console adds the '\r' itself)
+    if (buf[i] == '\n' && !cr_sent) {
+      WriteReg(THR, '\r');
+      cr_sent = 1;
+      tx_busy = 1;
+      continue;
+    }
+    cr_sent = 0;
+#endif
     WriteReg(THR, buf[i]);
     i += 1;
     tx_busy = 1;
@@ -113,6 +134,15 @@ uartputc_sync(int c)
     for (;;)
       ;
   }
+
+#ifdef D1
+  // "\r\n" for a real serial terminal (see uartwrite)
+  if (c == '\n') {
+    while ((ReadReg(LSR) & LSR_TX_IDLE) == 0)
+      ;
+    WriteReg(THR, '\r');
+  }
+#endif
 
   // wait for UART to set Transmit Holding Empty in LSR.
   while ((ReadReg(LSR) & LSR_TX_IDLE) == 0)

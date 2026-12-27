@@ -65,7 +65,7 @@ DETFLAGS = -ffile-prefix-map=$(CURDIR)=.
 
 CFLAGS = -Wall -Werror -Wno-unknown-attributes -O -fno-omit-frame-pointer -ggdb -gdwarf-2
 CFLAGS += $(DETFLAGS)
-CFLAGS += -march=rv64gc
+CFLAGS += -march=rv64gc -mabi=lp64d
 CFLAGS += -std=gnu99
 CFLAGS += -MD
 CFLAGS += -mcmodel=medany
@@ -89,15 +89,38 @@ ifneq ($(shell $(CC) -dumpspecs 2>/dev/null | grep -e '[^f]nopie'),)
 CFLAGS += -fno-pie -nopie
 endif
 
-LDFLAGS = -z max-page-size=4096
+LDFLAGS = -z max-page-size=4096 -m elf64lriscv
+
+# PLATFORM=qemu (default) or d1: Allwinner D1 (T-Head C906), started from
+# allwinner_d1_hal ("xv6" command): kernel at 0x50000000, RAM disk with
+# fs.img built in instead of virtio, kernel/kernel.bin to load.
+PLATFORM ?= qemu
+ifeq ($(PLATFORM),d1)
+DEFS = -DD1
+CFLAGS += $(DEFS)
+OBJS := $(filter-out $K/virtio_disk.o,$(OBJS)) $K/ramdisk.o $K/fsimg.o
+KERNEL_LDFLAGS = --defsym=__kernbase=0x50000000
+$K/fsimg.o: fs.img
+else ifneq ($(PLATFORM),qemu)
+$(error PLATFORM must be qemu or d1)
+endif
+
+# Objects are built in the tree: when PLATFORM changed since the last build,
+# .platform is rewritten and the kernel objects are rebuilt
+PLATFORM_CHANGED := $(shell [ "$$(cat .platform 2>/dev/null)" = "$(PLATFORM)" ] || echo $(PLATFORM) > .platform)
+$(OBJS): .platform
 
 $K/kernel: $(OBJS) $K/kernel.ld
-	$(LD) $(LDFLAGS) -T $K/kernel.ld -o $K/kernel $(OBJS) 
+	$(LD) $(LDFLAGS) $(KERNEL_LDFLAGS) -T $K/kernel.ld -o $K/kernel $(OBJS)
 	$(OBJDUMP) -S $K/kernel > $K/kernel.asm
 	$(OBJDUMP) -t $K/kernel | sed '1,/SYMBOL TABLE/d; s/ .* / /; /^$$/d' > $K/kernel.sym
 
+# raw image to copy to the kernel's load address (PLATFORM=d1)
+$K/kernel.bin: $K/kernel
+	$(OBJCOPY) -O binary $K/kernel $K/kernel.bin
+
 $K/%.o: $K/%.S
-	$(CC) -march=rv64gc -g $(DETFLAGS) -c -o $@ $<
+	$(CC) -march=rv64gc -mabi=lp64d -g $(DETFLAGS) $(DEFS) -c -o $@ $<
 
 tags: $(OBJS)
 	etags kernel/*.S kernel/*.c
@@ -160,7 +183,7 @@ fs.img: mkfs/mkfs README $(UPROGS)
 clean: 
 	rm -f *.tex *.dvi *.idx *.aux *.log *.ind *.ilg \
 	*/*.o */*.d */*.asm */*.sym \
-	$K/kernel fs.img \
+	$K/kernel $K/kernel.bin fs.img .platform \
 	mkfs/mkfs .gdbinit \
         $U/usys.S \
 	$(UPROGS)
@@ -193,7 +216,7 @@ qemu-gdb: $K/kernel .gdbinit fs.img
 print-gdbport:
 	@echo $(GDBPORT)
 
-QEMU_VERSION := $(shell $(QEMU) --version | head -n 1 | sed -E 's/^QEMU emulator version ([0-9]+\.[0-9]+)\..*/\1/')
+QEMU_VERSION := $(shell $(QEMU) --version 2>/dev/null | head -n 1 | sed -E 's/^QEMU emulator version ([0-9]+\.[0-9]+)\..*/\1/')
 check-qemu-version:
 	@if [ "$(shell echo "$(QEMU_VERSION) >= $(MIN_QEMU_VERSION)" | bc)" -eq 0 ]; then \
 		echo "ERROR: Need qemu version >= $(MIN_QEMU_VERSION)"; \

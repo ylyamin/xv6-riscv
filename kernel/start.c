@@ -37,8 +37,17 @@ start()
   w_pmpaddr0(0x3fffffffffffffull);
   w_pmpcfg0(0xf);
 
+#ifdef D1
+  // C906: no menvcfg (A/D bits are set by mappages instead).
+  // M-mode interrupts stay enabled while in S-mode: none left from the
+  // HAL (its trap handler is gone), only the delegated S-mode ones.
+  w_mie(r_mie() & (SIE_SEIE | SIE_STIE));
+  // let S-mode program the PLIC (priority, enable), not only claim
+  *(volatile uint32 *)PLIC_CTRL = 1;
+#else
   // enable hardware updates of page table A and D bits
   w_menvcfg(r_menvcfg() | MENVCFG_ADUE);
+#endif
 
   // ask for clock interrupts.
   timerinit();
@@ -55,8 +64,11 @@ start()
 void
 timerinit()
 {
+#ifndef D1
   // enable the sstc extension (i.e. stimecmp).
+  // (D1: the C906 CLINT S-mode timer compare instead, see w_stimecmp)
   w_menvcfg(r_menvcfg() | MENVCFG_STCE);
+#endif
 
   // allow supervisor to use stimecmp and time.
   w_mcounteren(r_mcounteren() | 2);

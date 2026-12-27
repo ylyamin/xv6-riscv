@@ -6,8 +6,9 @@ SECTIONS
   /*
    * ensure that entry.S / _entry is at 0x80000000,
    * where qemu's -kernel jumps.
+   * (other boards: --defsym=__kernbase=..., e.g. D1 0x50000000)
    */
-  . = 0x80000000;
+  . = DEFINED(__kernbase) ? __kernbase : 0x80000000;
 
   .text : {
     kernel/entry.o(_entry)
@@ -36,6 +37,7 @@ SECTIONS
 
   .bss : {
     . = ALIGN(16);
+    PROVIDE(bss_start = .);  /* entry.S clears from here to end (D1) */
     *(.sbss .sbss.*) /* do not need to distinguish this from .bss */
     . = ALIGN(16);
     *(.bss .bss.*)

@@ -13,7 +13,9 @@ plicinit(void)
 {
   // set desired IRQ priorities non-zero (otherwise disabled).
   *(volatile uint32 *)(PLIC + UART0_IRQ * 4) = 1;
+#ifndef D1
   *(volatile uint32 *)(PLIC + VIRTIO0_IRQ * 4) = 1;
+#endif
 }
 
 void
@@ -23,8 +25,13 @@ plicinithart(void)
 
   // set enable bits for this hart's S-mode
   // for the uart and virtio disk.
+#ifdef D1
+  // (D1: no virtio, the disk is a RAM disk without interrupts)
+  *(volatile uint32 *)PLIC_SENABLE(hart) = (1 << UART0_IRQ);
+#else
   *(volatile uint32 *)PLIC_SENABLE(hart) =
     (1 << UART0_IRQ) | (1 << VIRTIO0_IRQ);
+#endif
 
   // set this hart's S-mode priority threshold to 0.
   *(volatile uint32 *)PLIC_SPRIORITY(hart) = 0;

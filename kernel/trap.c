@@ -197,8 +197,10 @@ devintr()
 
     if (irq == UART0_IRQ) {
       uartintr();
+#ifndef D1
     } else if (irq == VIRTIO0_IRQ) {
       virtio_disk_intr();
+#endif
     } else if (irq) {
       printk("unexpected interrupt irq=%d\n", irq);
     }

@@ -5,6 +5,12 @@
 #include <fcntl.h>
 #include <assert.h>
 
+// Windows (MinGW) opens files in text mode by default: '\n' bytes would
+// become "\r\n" in fs.img. Elsewhere O_BINARY does not exist and is 0.
+#ifndef O_BINARY
+#define O_BINARY 0
+#endif
+
 #define stat xv6_stat // avoid clash with host struct stat
 #include "kernel/types.h"
 #include "kernel/fs.h"
@@ -88,7 +94,7 @@ main(int argc, char *argv[])
   assert((BSIZE % sizeof(struct dinode)) == 0);
   assert((BSIZE % sizeof(struct dirent)) == 0);
 
-  fsfd = open(argv[1], O_RDWR | O_CREAT | O_TRUNC, 0666);
+  fsfd = open(argv[1], O_RDWR | O_CREAT | O_TRUNC | O_BINARY, 0666);
   if (fsfd < 0)
     die(argv[1]);
 
@@ -141,7 +147,7 @@ main(int argc, char *argv[])
 
     assert(index(shortname, '/') == 0);
 
-    if ((fd = open(argv[i], 0)) < 0)
+    if ((fd = open(argv[i], O_RDONLY | O_BINARY)) < 0)
       die(argv[i]);
 
     // Skip leading _ in name when writing to file system.

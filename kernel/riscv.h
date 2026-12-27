@@ -192,6 +192,29 @@ r_stvec()
 }
 
 // Supervisor Timer Comparison Register
+#ifdef D1
+// C906 has no Sstc (stimecmp CSR): its CLINT has a memory-mapped S-mode
+// timer compare register instead (mxstatus.CLINTEE, set by the HAL).
+// Written high half first (all ones: no early match while half updated).
+// Physical address = virtual (the kernel maps the CLINT 1:1).
+#define CLINT_STIMECMPL 0x1400D000L  // D1 CLINT + 0xD000
+#define CLINT_STIMECMPH 0x1400D004L
+
+static inline uint64
+r_stimecmp()
+{
+  return ((uint64)*(volatile uint32 *)CLINT_STIMECMPH << 32) |
+         *(volatile uint32 *)CLINT_STIMECMPL;
+}
+
+static inline void
+w_stimecmp(uint64 x)
+{
+  *(volatile uint32 *)CLINT_STIMECMPH = 0xffffffff;
+  *(volatile uint32 *)CLINT_STIMECMPL = (uint32)x;
+  *(volatile uint32 *)CLINT_STIMECMPH = (uint32)(x >> 32);
+}
+#else
 static inline uint64
 r_stimecmp()
 {
@@ -207,6 +230,7 @@ w_stimecmp(uint64 x)
   // asm volatile("csrw stimecmp, %0" : : "r" (x));
   asm volatile("csrw 0x14d, %0" : : "r"(x));
 }
+#endif
 
 // Machine Environment Configuration Register
 
@@ -397,11 +421,27 @@ typedef uint64 *pagetable_t; // 512 PTEs
 #define PTE_W (1L << 2)
 #define PTE_X (1L << 3)
 #define PTE_U (1L << 4) // user can access
+#define PTE_A (1L << 6) // accessed
+#define PTE_D (1L << 7) // dirty
+
+#ifdef D1
+// C906 (mxstatus.MAEE) memory type in leaf PTE bits 63..59, as Linux
+// _PAGE_PMA_THEAD / _PAGE_IO_THEAD. No hardware A/D update: set A and D.
+#define PTE_THEAD_SO  (1UL << 63) // strong order: devices
+#define PTE_THEAD_C   (1UL << 62) // cacheable
+#define PTE_THEAD_B   (1UL << 61) // bufferable
+#define PTE_THEAD_SH  (1UL << 60) // shareable
+#define PTE_THEAD_MEM (PTE_THEAD_C | PTE_THEAD_B | PTE_THEAD_SH)
+#define PTE_THEAD_IO  (PTE_THEAD_SO | PTE_THEAD_SH)
+#define PTE_PPN_MASK  ((1UL << 54) - 1)  // bits 53..10: physical page number
+#else
+#define PTE_PPN_MASK  (~0UL)
+#endif
 
 // shift a physical address to the right place for a PTE.
 #define PA2PTE(pa) ((((uint64)pa) >> 12) << 10)
 
-#define PTE2PA(pte) (((pte) >> 10) << 12)
+#define PTE2PA(pte) ((((pte) & PTE_PPN_MASK) >> 10) << 12)
 
 #define PTE_FLAGS(pte) ((pte) & 0x3FF)
 
